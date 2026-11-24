@@ -1,0 +1,277 @@
+"""Search service — business logic layer wrapping SearchPipeline."""
+
+import json
+import logging
+import time
+import traceback
+from pathlib import Path
+from typing import Optional
+
+import pandas as pd
+from fastapi import HTTPException
+
+from src.server.config import BINARY_INDEX_DIR, DATASET_PATH, VERSION, VSM_INDEX_DIR
+from src.server.models.request import SearchRequest
+from src.server.models.response import (
+    FilterOptionsResponse,
+    HealthResponse,
+    PaperResponse,
+    SearchResponse,
+    StatsResponse,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class SearchService:
+    """Singleton service that wraps SearchPipeline and exposes search/stats methods."""
+
+    _instance: Optional["SearchService"] = None
+
+    def __new__(cls) -> "SearchService":
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+            cls._instance._initialized = False
+        return cls._instance
+
+    def __init__(self) -> None:
+        if self._initialized:
+            return
+        self._init_components()
+
+    def _init_components(self) -> None:
+        """Initialize pipeline and binary filter; log outcome."""
+        self.pipeline = None
+        self.binary_filter = None
+        self._dataset: Optional[pd.DataFrame] = None
+        self._initialized = False
+        self._init_error: Optional[str] = None
+
+        try:
+            from src.pipeline.search_pipeline import SearchPipeline
+            self.pipeline = SearchPipeline()
+            logger.info("SearchPipeline initialised successfully.")
+        except Exception as exc:
+            self._init_error = f"SearchPipeline init failed: {exc}"
+            logger.error(self._init_error)
+            logger.debug(traceback.format_exc())
+
+        try:
+            from src.binary.filter import BinaryFilter
+            self.binary_filter = BinaryFilter()
+            logger.info("BinaryFilter initialised successfully.")
+        except Exception as exc:
+            msg = f"BinaryFilter init failed: {exc}"
+            if self._init_error:
+                self._init_error += f"; {msg}"
+            else:
+                self._init_error = msg
+            logger.error(msg)
+            logger.debug(traceback.format_exc())
+
+        self._initialized = True
+        if self._init_error:
+            logger.warning("SearchService initialised with errors: %s", self._init_error)
+        else:
+            logger.info("SearchService initialised cleanly.")
+
+    # ------------------------------------------------------------------
+    # Public methods
+    # ------------------------------------------------------------------
+
+    def search(self, request: SearchRequest) -> SearchResponse:
+        """Run a search and return structured results."""
+        if self.pipeline is None:
+            raise HTTPException(status_code=503, detail="Search indexes not loaded")
+
+        start = time.perf_counter()
+
+        year_range = None
+        if request.year_min is not None and request.year_max is not None:
+            year_range = (float(request.year_min), float(request.year_max))
+        elif request.year_min is not None:
+            year_range = (float(request.year_min), 2025.0)
+        elif request.year_max is not None:
+            year_range = (2015.0, float(request.year_max))
+
+        try:
+            raw_results = self.pipeline.search(
+                query=request.query,
+                year_range=year_range,
+                primary_categories=request.primary_categories,
+                authors=request.authors,
+                all_categories=request.all_categories,
+                top_k=request.top_k,
+            )
+        except FileNotFoundError as exc:
+            logger.error("Index file not found: %s", exc)
+            raise HTTPException(status_code=503, detail="Indexes not loaded") from exc
+        except ValueError as exc:
+            logger.warning("Bad search request: %s", exc)
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            logger.error("Unexpected search error: %s", exc)
+            logger.debug(traceback.format_exc())
+            raise HTTPException(status_code=500, detail="Internal search error") from exc
+
+        elapsed_ms = (time.perf_counter() - start) * 1000
+
+        papers = [
+            PaperResponse(
+                id=str(r.get("id", "")),
+                title=str(r.get("title", "")),
+                abstract=str(r.get("abstract", "")),
+                authors=r.get("authors") or [],
+                year=r.get("year"),
+                primary_category=r.get("primary_category"),
+                categories=r.get("categories") or [],
+                score=float(r.get("score", 0.0)),
+                published=str(r.get("published", "")) if r.get("published") else None,
+            )
+            for r in raw_results
+        ]
+
+        filters_applied: dict = {}
+        if year_range:
+            filters_applied["year_range"] = list(year_range)
+        if request.primary_categories:
+            filters_applied["primary_categories"] = request.primary_categories
+        if request.all_categories:
+            filters_applied["all_categories"] = request.all_categories
+        if request.authors:
+            filters_applied["authors"] = request.authors
+
+        logger.info(
+            "Search: query=%r filters=%s results=%d time=%.1fms",
+            request.query,
+            filters_applied,
+            len(papers),
+            elapsed_ms,
+        )
+
+        return SearchResponse(
+            query=request.query,
+            total_results=len(papers),
+            filters_applied=filters_applied,
+            results=papers,
+            search_time_ms=round(elapsed_ms, 2),
+        )
+
+    def get_filter_options(self) -> FilterOptionsResponse:
+        """Return available filter values from the binary index."""
+        try:
+            config_path = BINARY_INDEX_DIR / "config.json"
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+
+            year_path = BINARY_INDEX_DIR / "year.parquet"
+            years_df = pd.read_parquet(year_path)
+            years = sorted(int(y) for y in years_df.index.tolist() if y is not None)
+
+            pc_path = BINARY_INDEX_DIR / "primary_category.parquet"
+            pc_df = pd.read_parquet(pc_path)
+            primary_categories = [
+                {"name": str(name), "count": int(pc_df.loc[name].sum()) if name in pc_df.index else 0}
+                for name in sorted(pc_df.index.tolist())
+            ]
+
+            total_papers = int(config.get("total_papers", 0))
+        except Exception as exc:
+            logger.error("get_filter_options failed: %s", exc)
+            raise HTTPException(status_code=503, detail="Binary index not available") from exc
+
+        return FilterOptionsResponse(
+            years=years,
+            primary_categories=primary_categories,
+            total_papers=total_papers,
+        )
+
+    def get_statistics(self) -> StatsResponse:
+        """Compute dataset statistics."""
+        try:
+            df = self._load_dataset()
+            by_year: dict = {}
+            if "year" in df.columns:
+                by_year = {
+                    int(k): int(v)
+                    for k, v in df["year"].value_counts().to_dict().items()
+                    if k is not None and not (isinstance(k, float) and k != k)
+                }
+            by_cat: dict = {}
+            if "primary_category" in df.columns:
+                by_cat = {
+                    str(k): int(v)
+                    for k, v in df["primary_category"].value_counts().to_dict().items()
+                    if k is not None
+                }
+
+            index_build_time: Optional[str] = None
+            config_path = BINARY_INDEX_DIR / "config.json"
+            if config_path.exists():
+                config = json.loads(config_path.read_text(encoding="utf-8"))
+                index_build_time = config.get("build_time") or config.get("created_at")
+        except Exception as exc:
+            logger.error("get_statistics failed: %s", exc)
+            raise HTTPException(status_code=503, detail="Statistics unavailable") from exc
+
+        return StatsResponse(
+            total_papers=len(df),
+            papers_by_year=by_year,
+            papers_by_category=by_cat,
+            index_build_time=index_build_time,
+        )
+
+    def health_check(self) -> HealthResponse:
+        """Return current health of all components."""
+        vsm_ok = False
+        binary_ok = False
+        dataset_ok = False
+        messages = []
+
+        # VSM check
+        try:
+            if self.pipeline is not None:
+                _ = self.pipeline.vsm  # attribute access
+                vsm_ok = True
+        except Exception as exc:
+            messages.append(f"VSM: {exc}")
+
+        # Binary check
+        try:
+            if self.binary_filter is not None:
+                binary_ok = True
+        except Exception as exc:
+            messages.append(f"Binary: {exc}")
+
+        # Dataset check
+        try:
+            if DATASET_PATH.exists():
+                dataset_ok = True
+            else:
+                messages.append("Dataset file not found")
+        except Exception as exc:
+            messages.append(f"Dataset: {exc}")
+
+        if self._init_error:
+            messages.append(self._init_error)
+
+        all_ok = vsm_ok and binary_ok and dataset_ok
+        any_ok = vsm_ok or binary_ok or dataset_ok
+        status = "ok" if all_ok else ("degraded" if any_ok else "error")
+
+        return HealthResponse(
+            status=status,
+            version=VERSION,
+            vsm_index_loaded=vsm_ok,
+            binary_index_loaded=binary_ok,
+            dataset_loaded=dataset_ok,
+            message="; ".join(messages) if messages else None,
+        )
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
+    def _load_dataset(self) -> pd.DataFrame:
+        if self._dataset is None:
+            self._dataset = pd.read_parquet(DATASET_PATH)
+        return self._dataset
