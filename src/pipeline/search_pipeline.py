@@ -63,7 +63,11 @@ class SearchPipeline:
     def dataset(self) -> pd.DataFrame:
         """Lazy load dataset agar inisialisasi cepat dan hemat RAM."""
         if self._dataset is None:
-            self._dataset = pd.read_parquet(self.dataset_path)
+            if self.bf._dataset is not None:
+                self._dataset = self.bf._dataset
+            else:
+                self._dataset = pd.read_parquet(self.dataset_path)
+                self.bf._dataset = self._dataset
         return self._dataset
 
     def _get_structure_map(self) -> dict[str, dict[str, str]]:
@@ -84,7 +88,7 @@ class SearchPipeline:
 
     def _corpus_bm25f_idf(self, query: str) -> dict[str, float]:
         """Hitung IDF BM25F tingkat korpus untuk term query dari df VSM."""
-        if not self._df_arrays or self.vsm.n_docs == 0:
+        if self.vsm.n_docs == 0 or (self.vsm.df_global is None and not self._df_arrays):
             return {}
         n_docs = float(self.vsm.n_docs)
         idf_map: dict[str, float] = {}
@@ -92,12 +96,15 @@ class SearchPipeline:
             tid = self.vsm.vocab.get(term)
             if tid is None:
                 continue
-            # Gabungkan probabilitas kemunculan antar-field (title / abstract) agar df <= N.
-            p_not_seen = 1.0
-            for arr in self._df_arrays.values():
-                df_f = min(float(arr[tid]), n_docs)
-                p_not_seen *= 1.0 - (df_f / n_docs)
-            df_est = n_docs * (1.0 - p_not_seen)
+            if self.vsm.df_global is not None:
+                df_est = min(float(self.vsm.df_global[tid]), n_docs)
+            else:
+                # Gabungkan probabilitas kemunculan antar-field (title / abstract) agar df <= N.
+                p_not_seen = 1.0
+                for arr in self._df_arrays.values():
+                    df_f = min(float(arr[tid]), n_docs)
+                    p_not_seen *= 1.0 - (df_f / n_docs)
+                df_est = n_docs * (1.0 - p_not_seen)
             idf_map[term] = math.log((n_docs - df_est + 0.5) / (df_est + 0.5) + 1.0)
         return idf_map
 
@@ -141,6 +148,8 @@ class SearchPipeline:
         """
         if mode not in ("hybrid", "vsm", "bm25f"):
             raise ValueError(f"Mode tidak dikenal: {mode!r}. Pilihan: 'hybrid', 'vsm', 'bm25f'")
+        if year_range is not None and year_range[0] > year_range[1]:
+            raise ValueError(f"year_min ({year_range[0]}) tidak boleh lebih besar dari year_max ({year_range[1]})")
         if not query or not str(query).strip() or top_k <= 0:
             return []
 
@@ -196,6 +205,7 @@ class SearchPipeline:
                 field_weights=bm25f_weights,
                 tokenizer=analyze_text,
                 corpus_idf=corpus_idf,
+                field_avgdl=self.vsm.bm25_avgdl,
                 fallback_missing_idf=True,
                 top_k=pool_k if has_post_filters else top_k,
             )
@@ -233,6 +243,7 @@ class SearchPipeline:
                     field_weights=bm25f_weights,
                     tokenizer=analyze_text,
                     corpus_idf=corpus_idf,
+                    field_avgdl=self.vsm.bm25_avgdl,
                     fallback_missing_idf=True,
                 )
                 bm_scores = {doc_idx: score for doc_idx, score in bm25_ranked}
@@ -344,6 +355,7 @@ class SearchPipeline:
             field_weights=bm25f_weights,
             tokenizer=analyze_text,
             corpus_idf=self._corpus_bm25f_idf(query),
+            field_avgdl=self.vsm.bm25_avgdl,
             fallback_missing_idf=True,
             top_k=top_k,
         )
@@ -362,6 +374,61 @@ class SearchPipeline:
 
     def __repr__(self):
         return f"SearchPipeline(vsm={self.vsm.n_docs} docs, bf={self.bf})"
+
+_DEFAULT_PIPELINE: SearchPipeline | None = None
+
+
+def get_pipeline(auto_build: bool = True) -> SearchPipeline:
+    """Ambil instance SearchPipeline (dibuat sekali lalu dipakai ulang)."""
+    global _DEFAULT_PIPELINE
+    if _DEFAULT_PIPELINE is None:
+        if auto_build:
+            ensure_indexes(verbose=False)
+        _DEFAULT_PIPELINE = SearchPipeline(verbose=False)
+    return _DEFAULT_PIPELINE
+
+
+def search_papers(
+    query: str,
+    mode: str = "hybrid",
+    top_k: int = 10,
+    year_min: float | None = None,
+    year_max: float | None = None,
+    primary_categories: list[str] | None = None,
+    authors: list[str] | None = None,
+    all_categories: list[str] | None = None,
+    rerank_k: int | None = None,
+    hybrid_alpha: float = 0.7,
+    pipeline: SearchPipeline | None = None,
+) -> dict[str, Any]:
+    """Fungsi siap pakai untuk diekspos ke endpoint (FastAPI/Flask) dan dipakai eval."""
+    pipe = pipeline if pipeline is not None else get_pipeline()
+    year_range = None
+    if year_min is not None or year_max is not None:
+        year_range = (
+            year_min if year_min is not None else 0,
+            year_max if year_max is not None else 9999,
+        )
+    start = time.perf_counter()
+    results = pipe.search(
+        query=query,
+        year_range=year_range,
+        primary_categories=primary_categories,
+        authors=authors,
+        all_categories=all_categories,
+        top_k=top_k,
+        mode=mode,
+        rerank_k=rerank_k,
+        hybrid_alpha=hybrid_alpha,
+    )
+    elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+    return {
+        "query": query,
+        "mode": mode,
+        "total": len(results),
+        "elapsed_ms": elapsed_ms,
+        "results": results,
+    }
 
 
 # ===== CLI =====
