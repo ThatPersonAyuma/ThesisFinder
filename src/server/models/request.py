@@ -44,6 +44,11 @@ class SearchRequest(BaseModel):
         le=100,
         description="Number of results to return",
     )
+    skip: int = Field(
+        default=0,
+        ge=0,
+        description="Number of results to skip for pagination",
+    )
 
     @model_validator(mode="after")
     def validate_year_range(self) -> "SearchRequest":

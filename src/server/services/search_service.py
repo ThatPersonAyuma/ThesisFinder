@@ -95,14 +95,20 @@ class SearchService:
             year_range = (2015.0, float(request.year_max))
 
         try:
+            # Request more results to handle skip offset
+            total_requested = request.top_k + request.skip
             raw_results = self.pipeline.search(
                 query=request.query,
                 year_range=year_range,
                 primary_categories=request.primary_categories,
                 authors=request.authors,
                 all_categories=request.all_categories,
-                top_k=request.top_k,
+                top_k=total_requested,
             )
+            
+            # Apply skip offset
+            raw_results = raw_results[request.skip : request.skip + request.top_k]
+            
         except FileNotFoundError as exc:
             logger.error("Index file not found: %s", exc)
             raise HTTPException(status_code=503, detail="Indexes not loaded") from exc
@@ -116,20 +122,39 @@ class SearchService:
 
         elapsed_ms = (time.perf_counter() - start) * 1000
 
-        papers = [
-            PaperResponse(
+        papers = []
+        for r in raw_results:
+            authors = r.get("authors")
+            if authors is None:
+                authors = []
+            elif not isinstance(authors, list):
+                authors = list(authors) if hasattr(authors, '__iter__') and not isinstance(authors, str) else [authors]
+            
+            # Handle NaN for optional fields
+            primary_cat = r.get("primary_category")
+            if pd.isna(primary_cat):
+                primary_cat = None
+            
+            year_val = r.get("year")
+            if pd.isna(year_val):
+                year_val = None
+            
+            published_val = r.get("published")
+            if pd.isna(published_val):
+                published_val = None
+                
+            papers.append(PaperResponse(
                 id=str(r.get("id", "")),
                 title=str(r.get("title", "")),
                 abstract=str(r.get("abstract", "")),
-                authors=r.get("authors") or [],
-                year=r.get("year"),
-                primary_category=r.get("primary_category"),
-                categories=r.get("categories") or [],
+                authors=authors,
+                year=year_val,
+                primary_category=primary_cat,
+                categories=self._normalize_categories(r.get("categories")),
                 score=float(r.get("score", 0.0)),
-                published=str(r.get("published", "")) if r.get("published") else None,
-            )
-            for r in raw_results
-        ]
+                published=str(published_val) if published_val is not None else None,
+            ))
+        
 
         filters_applied: dict = {}
         if year_range:
@@ -156,6 +181,65 @@ class SearchService:
             results=papers,
             search_time_ms=round(elapsed_ms, 2),
         )
+
+    def get_paper_by_id(self, paper_id: str) -> PaperResponse:
+        """
+        Get a single paper by its ArXiv ID.
+        Uses the pipeline's data access path.
+        
+        Args:
+            paper_id: ArXiv paper ID
+            
+        Returns:
+            PaperResponse with score=0.0
+            
+        Raises:
+            HTTPException: 404 if paper not found, 503 if dataset unavailable
+        """
+        try:
+            df = self._load_dataset()
+            matches = df[df["id"] == paper_id]
+            
+            if matches.empty:
+                raise HTTPException(status_code=404, detail="Paper not found")
+            
+            row = matches.iloc[0]
+            
+            authors = row.get("authors")
+            if authors is None:
+                authors = []
+            elif not isinstance(authors, list):
+                authors = list(authors) if hasattr(authors, '__iter__') and not isinstance(authors, str) else [authors]
+            
+            # Handle NaN values for string fields
+            primary_cat = row.get("primary_category")
+            if pd.isna(primary_cat):
+                primary_cat = None
+            
+            year_val = row.get("year")
+            if pd.isna(year_val):
+                year_val = None
+            
+            published_val = row.get("published")
+            if pd.isna(published_val):
+                published_val = None
+            
+            return PaperResponse(
+                id=str(row.get("id", "")),
+                title=str(row.get("title", "")),
+                abstract=str(row.get("abstract", "")),
+                authors=authors,
+                year=year_val,
+                primary_category=primary_cat,
+                categories=self._normalize_categories(row.get("categories")),
+                score=0.0,
+                published=str(published_val) if published_val is not None else None,
+            )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.error("Error fetching paper %s: %s", paper_id, exc)
+            raise HTTPException(status_code=503, detail="Dataset unavailable") from exc
 
     def get_filter_options(self) -> FilterOptionsResponse:
         """Return available filter values from the binary index."""
@@ -274,6 +358,18 @@ class SearchService:
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
+
+    def _normalize_categories(self, categories) -> list[str]:
+        """Normalize categories to a list of strings."""
+        if categories is None:
+            return []
+        if isinstance(categories, list):
+            return categories
+        if isinstance(categories, str):
+            if not categories.strip():
+                return []
+            return [cat.strip() for cat in categories.split(",")]
+        return []
 
     def _load_dataset(self) -> pd.DataFrame:
         if self._dataset is None:

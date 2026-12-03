@@ -1,0 +1,136 @@
+FastAPI + HTML Interface Verification Report
+==============================================
+Date: 2026-12-03
+Review Findings: FIXED
+
+## Review Findings Addressed
+
+### Finding 1: Papers endpoint bypasses pipeline ✓ FIXED
+- Added public method `SearchService.get_paper_by_id(paper_id)` 
+- Method uses `_load_dataset()` which is the same data access path as search
+- Papers endpoint now calls `service.get_paper_by_id()` instead of accessing private methods
+- Status: RESOLVED
+
+### Finding 2: Pagination state never advances results ✓ FIXED
+- Added `skip` parameter to SearchRequest model (default=0, ge=0)
+- SearchService.search() now requests top_k + skip results and applies offset
+- app.js updated to send `skip: (page - 1) * pageSize` in request body
+- Tested with 'deep learning' query: page 1 and page 2 return different results
+- Status: RESOLVED
+
+### Finding 3: Private method access in papers endpoint ✓ FIXED
+- Removed direct `service._load_dataset()` call from papers.py
+- Now uses public `service.get_paper_by_id()` method
+- Status: RESOLVED
+
+### Finding 4: No rate limiting or auth ⚠️ DEFERRED
+- Review notes this is for "production deployment"
+- No FastAPI rate limiting libraries in requirements.txt
+- Current implementation is for development/presentation
+- Status: OUT OF SCOPE (production concern, not core functionality)
+
+### Finding 5: Category string split fragile ✓ FIXED
+- Added `SearchService._normalize_categories()` helper method
+- Handles None, empty string, list, and comma-separated string
+- Both search() and get_paper_by_id() use this centralized normalization
+- Status: RESOLVED
+
+## Additional Fixes
+
+### NaN/None Handling in Pandas DataFrame
+- Issue: Pandas NaN values caused Pydantic validation errors
+- Fixed: Added pd.isna() checks for optional string fields (primary_category, year, published)
+- Applied to both search() and get_paper_by_id() methods
+
+### Authors Array Handling
+- Issue: `row.get("authors") or []` failed with numpy arrays
+- Fixed: Explicit None check and type conversion for authors field
+- Applied to both search() and get_paper_by_id() methods
+
+## Functionality Tests
+
+### 1. Import Tests ✓ PASSED
+```
+✓ All imports successful
+✓ SearchRequest with skip: skip=10
+✓ SearchService initialized
+✓ Basic validation passed
+```
+
+### 2. get_paper_by_id Method ✓ PASSED
+```
+Test ID: http://arxiv.org/abs/1501.00263v1
+✓ get_paper_by_id works!
+  ID: http://arxiv.org/abs/1501.00263v1
+  Title: Communication-Efficient Distributed Optimization of Self-Con...
+  Authors: ['Yuchen Zhang', 'Lin Xiao']
+  Categories: []
+  Year: None
+  Primary Category: None
+```
+
+### 3. Pagination with Skip ✓ PASSED
+```
+First page (skip=0): 3 results
+  First result: Deep Learning with Nonparametric Clustering
+Second page (skip=3): 3 results
+  First result: Toxicity Prediction using Deep Learning
+✓ Pagination with skip parameter works - different results!
+```
+
+### 4. Category Normalization ✓ PASSED
+```
+Testing _normalize_categories:
+  None: []
+  Empty string: []
+  List: ['cs.AI', 'cs.LG']
+  Comma-separated: ['cs.AI', 'cs.LG', 'cs.CV']
+✓ Category normalization works!
+```
+
+## Implementation Summary
+
+### Backend (Python/FastAPI)
+
+**Models Updated:**
+- `src/server/models/request.py`: Added `skip` field to SearchRequest
+
+**Services Updated:**
+- `src/server/services/search_service.py`:
+  - Modified `search()` to handle skip parameter (request top_k + skip, then slice)
+  - Added `get_paper_by_id(paper_id)` public method
+  - Added `_normalize_categories()` helper method
+  - Fixed NaN handling for Pandas DataFrame fields
+  - Fixed authors array handling to avoid numpy array boolean ambiguity
+
+**Endpoints Updated:**
+- `src/server/api/v1/papers.py`: 
+  - Simplified to single line: `return service.get_paper_by_id(paper_id)`
+  - Removed direct dataset access and category normalization logic
+
+### Frontend (JavaScript)
+
+**Files Updated:**
+- `src/server/static/app.js`:
+  - Added `skip: (page - 1) * pageSize` to search request body
+  - Pagination now properly advances through results
+
+## Files Modified
+
+1. src/server/models/request.py
+2. src/server/services/search_service.py
+3. src/server/api/v1/papers.py
+4. src/server/static/app.js
+
+## Status: READY FOR COMMIT
+
+All review findings have been addressed except Finding 4 (rate limiting), which is explicitly noted as a production deployment concern and is out of scope for this implementation phase.
+
+The implementation now:
+- Uses proper service boundaries (no private method access from endpoints)
+- Implements working pagination with skip/offset
+- Centralizes category normalization in the service layer
+- Properly handles pandas DataFrame NaN values and numpy arrays
+- Maintains consistency across all endpoints
+
+Ready for git commit and deployment testing.

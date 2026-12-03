@@ -123,6 +123,7 @@ async function performSearch(page = 1) {
     const requestBody = {
         query: query,
         top_k: pageSize,
+        skip: (page - 1) * pageSize,
     };
     
     // Year range
