@@ -103,7 +103,7 @@ function closeMobileMenu() {
 // Load filter options from API
 async function loadFilters() {
     try {
-        const response = await fetch('/api/v1/filters');
+        const response = await fetch('/api/v1/filters/');
         if (!response.ok) throw new Error('Failed to load filters');
         
         const data = await response.json();
@@ -181,7 +181,7 @@ async function performSearch(page = 1) {
     searchBtn.disabled = true;
     
     try {
-        const response = await fetch('/api/v1/search', {
+        const response = await fetch('/api/v1/search/', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
