@@ -16,7 +16,8 @@ venv_old_mingw/
 .vscode/
 .idea/
 
-# Data files (too large for deployment)
+# Data files (uploaded to Railway Volume separately)
+data/*.parquet
 data/pdf/
 downloads/
 
@@ -33,3 +34,4 @@ test_*.py
 *.tmp
 checkpoint
 server_pid.txt
+create_sample_dataset.py
