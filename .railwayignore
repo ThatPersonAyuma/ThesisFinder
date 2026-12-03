@@ -1,0 +1,35 @@
+# Git
+.git/
+.gitignore
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+venv/
+venv_old_mingw/
+.pytest_cache/
+*.egg-info/
+
+# IDE
+.vscode/
+.idea/
+
+# Data files (too large for deployment)
+data/pdf/
+downloads/
+
+# Agent tasks
+.agents/
+
+# Test files
+test/
+*_test.py
+test_*.py
+
+# Temp files
+*.log
+*.tmp
+checkpoint
+server_pid.txt
