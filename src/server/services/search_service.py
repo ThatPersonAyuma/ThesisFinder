@@ -165,18 +165,22 @@ class SearchService:
 
             year_path = BINARY_INDEX_DIR / "year.parquet"
             years_df = pd.read_parquet(year_path)
-            years = sorted(int(y) for y in years_df.index.tolist() if y is not None)
+            years = sorted(int(y) for y in years_df["key"].unique() if y is not None and not (isinstance(y, float) and y != y))
 
             pc_path = BINARY_INDEX_DIR / "primary_category.parquet"
             pc_df = pd.read_parquet(pc_path)
+            # Group by key and count
+            category_counts = pc_df.groupby("key").size().reset_index(name="count")
             primary_categories = [
-                {"name": str(name), "count": int(pc_df.loc[name].sum()) if name in pc_df.index else 0}
-                for name in sorted(pc_df.index.tolist())
+                {"name": str(row["key"]), "count": int(row["count"])}
+                for _, row in category_counts.iterrows()
             ]
+            primary_categories.sort(key=lambda x: x["count"], reverse=True)
 
-            total_papers = int(config.get("total_papers", 0))
+            total_papers = int(config.get("total_papers", config.get("total_docs", 0)))
         except Exception as exc:
             logger.error("get_filter_options failed: %s", exc)
+            logger.debug(traceback.format_exc())
             raise HTTPException(status_code=503, detail="Binary index not available") from exc
 
         return FilterOptionsResponse(

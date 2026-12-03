@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ThesisFinder - ArXiv Paper Search</title>
+    <link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+    <header>
+        <h1>ThesisFinder</h1>
+        <p class="subtitle">Search 380K ArXiv papers using Binary Model + VSM/TF-IDF + BM25F</p>
+        <a href="/docs" target="_blank" class="api-link">API Documentation</a>
+    </header>
+
+    <div class="container">
+        <!-- Sidebar with filters -->
+        <aside class="sidebar">
+            <h2>Filters</h2>
+            
+            <div class="filter-group">
+                <label>Year Range</label>
+                <div class="year-inputs">
+                    <input type="number" id="year-min" placeholder="Min" min="2015" max="2025" value="2015">
+                    <span>to</span>
+                    <input type="number" id="year-max" placeholder="Max" min="2015" max="2025" value="2025">
+                </div>
+            </div>
+
+            <div class="filter-group">
+                <label>Primary Categories</label>
+                <div id="category-list" class="category-list">
+                    <p class="loading">Loading categories...</p>
+                </div>
+            </div>
+
+            <div class="filter-group">
+                <label for="author-input">Author</label>
+                <input type="text" id="author-input" placeholder="e.g., Geoffrey Hinton">
+            </div>
+
+            <button id="apply-filters-btn" class="btn btn-secondary">Apply Filters</button>
+
+            <div id="total-papers-info" class="info-box">
+                <p>Total papers: <span id="total-papers">-</span></p>
+            </div>
+        </aside>
+
+        <!-- Main content area -->
+        <main class="main-content">
+            <div class="search-bar">
+                <input type="text" id="query-input" placeholder="Search papers (e.g., deep learning, attention mechanism)" autofocus>
+                <button id="search-btn" class="btn btn-primary">Search</button>
+            </div>
+
+            <div id="stats-bar" class="stats-bar" style="display: none;">
+                <span id="results-count">0 results</span>
+                <span id="search-time">0.00 ms</span>
+            </div>
+
+            <div id="results-list" class="results-list">
+                <div class="empty-state">
+                    <p>Enter a search query to find papers</p>
+                </div>
+            </div>
+
+            <div id="pagination" class="pagination" style="display: none;">
+                <button id="prev-btn" class="btn btn-secondary" disabled>Previous</button>
+                <span id="page-info">Page 1</span>
+                <button id="next-btn" class="btn btn-secondary">Next</button>
+            </div>
+        </main>
+    </div>
+
+    <!-- Modal for paper details -->
+    <div id="modal-overlay" class="modal-overlay" style="display: none;">
+        <div class="modal-content">
+            <button id="modal-close" class="modal-close">&times;</button>
+            <h2 id="modal-title"></h2>
+            <div id="modal-meta" class="modal-meta"></div>
+            <div id="modal-authors" class="modal-authors"></div>
+            <div class="modal-section">
+                <h3>Abstract</h3>
+                <p id="modal-abstract"></p>
+            </div>
+            <a id="modal-link" href="#" target="_blank" class="btn btn-primary">View on ArXiv</a>
+        </div>
+    </div>
+
+    <script src="/ui/app.js"></script>
+</body>
+</html>
