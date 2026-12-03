@@ -213,7 +213,7 @@ header .api-link:active {
 .main-content {
     flex: 1;
     padding: 2rem;
-    margin-left: 280px; /* Space for fixed sidebar */
+    margin-left: 320px; /* 280px sidebar + 40px spacing */
     overflow-y: auto;
 }
 
@@ -572,7 +572,7 @@ header .api-link:active {
 
     .main-content {
         padding: 1.5rem;
-        margin-left: 240px;
+        margin-left: 270px; /* 240px sidebar + 30px spacing */
     }
 }
 
