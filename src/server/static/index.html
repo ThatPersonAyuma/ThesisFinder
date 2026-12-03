@@ -2,20 +2,28 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>ThesisFinder - ArXiv Paper Search</title>
+    <link rel="icon" type="image/svg+xml" href="/ui/favicon.svg">
     <link rel="stylesheet" href="/ui/style.css">
 </head>
 <body>
     <header>
         <h1>ThesisFinder</h1>
-        <p class="subtitle">Search 380K ArXiv papers using Binary Model + VSM/TF-IDF + BM25F</p>
-        <a href="/docs" target="_blank" class="api-link">API Documentation</a>
+        <p class="subtitle">Search ArXiv papers using Binary Model + VSM/TF-IDF + BM25F</p>
     </header>
+
+    <!-- Mobile overlay backdrop -->
+    <div id="mobile-overlay" class="mobile-overlay"></div>
+
+    <!-- Mobile menu toggle button -->
+    <button id="mobile-menu-toggle" class="mobile-menu-toggle" aria-label="Toggle filters">
+        ☰
+    </button>
 
     <div class="container">
         <!-- Sidebar with filters -->
-        <aside class="sidebar">
+        <aside class="sidebar" id="sidebar">
             <h2>Filters</h2>
             
             <div class="filter-group">
@@ -28,7 +36,7 @@
             </div>
 
             <div class="filter-group">
-                <label>Primary Categories</label>
+                <label>Primary Category</label>
                 <div id="category-list" class="category-list">
                     <p class="loading">Loading categories...</p>
                 </div>
@@ -40,10 +48,6 @@
             </div>
 
             <button id="apply-filters-btn" class="btn btn-secondary">Apply Filters</button>
-
-            <div id="total-papers-info" class="info-box">
-                <p>Total papers: <span id="total-papers">-</span></p>
-            </div>
         </aside>
 
         <!-- Main content area -->

@@ -12,7 +12,8 @@ let currentQuery = '';
 let queryInput, searchBtn, resultsCount, searchTime, resultsList, statsBar;
 let prevBtn, nextBtn, pageInfo, pagination;
 let modalOverlay, modalClose, modalTitle, modalAbstract, modalAuthors, modalMeta, modalLink;
-let categoryList, yearMinInput, yearMaxInput, authorInput, applyFiltersBtn, totalPapersSpan;
+let categoryList, yearMinInput, yearMaxInput, authorInput, applyFiltersBtn;
+let mobileMenuToggle, sidebar, mobileOverlay;
 
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
@@ -47,7 +48,11 @@ function cacheElements() {
     yearMaxInput = document.getElementById('year-max');
     authorInput = document.getElementById('author-input');
     applyFiltersBtn = document.getElementById('apply-filters-btn');
-    totalPapersSpan = document.getElementById('total-papers');
+    
+    // Mobile menu elements
+    mobileMenuToggle = document.getElementById('mobile-menu-toggle');
+    sidebar = document.getElementById('sidebar');
+    mobileOverlay = document.getElementById('mobile-overlay');
 }
 
 function attachEventListeners() {
@@ -60,13 +65,39 @@ function attachEventListeners() {
     nextBtn.addEventListener('click', handleNext);
     
     applyFiltersBtn.addEventListener('click', () => {
-        if (currentQuery) performSearch(1);
+        if (currentQuery) {
+            performSearch(1);
+            closeMobileMenu(); // Close menu after applying filters on mobile
+        }
     });
     
     modalClose.addEventListener('click', closeModal);
     modalOverlay.addEventListener('click', (e) => {
         if (e.target === modalOverlay) closeModal();
     });
+    
+    // Mobile menu toggle
+    mobileMenuToggle.addEventListener('click', toggleMobileMenu);
+    mobileOverlay.addEventListener('click', closeMobileMenu);
+}
+
+// Mobile menu functions
+function toggleMobileMenu() {
+    sidebar.classList.toggle('mobile-open');
+    mobileOverlay.classList.toggle('active');
+    
+    // Update toggle button icon
+    if (sidebar.classList.contains('mobile-open')) {
+        mobileMenuToggle.textContent = '✕';
+    } else {
+        mobileMenuToggle.textContent = '☰';
+    }
+}
+
+function closeMobileMenu() {
+    sidebar.classList.remove('mobile-open');
+    mobileOverlay.classList.remove('active');
+    mobileMenuToggle.textContent = '☰';
 }
 
 // Load filter options from API
@@ -99,11 +130,10 @@ async function loadFilters() {
             categoryList.appendChild(div);
         });
         
-        // Update total papers count
-        totalPapersSpan.textContent = data.total_papers.toLocaleString();
+        // Note: Total papers element removed from UI
     } catch (error) {
         console.error('Error loading filters:', error);
-        categoryList.innerHTML = '<p class="loading" style="color: #dc2626;">Failed to load categories</p>';
+        categoryList.innerHTML = '<p class="loading">Failed to load categories</p>';
     }
 }
 
@@ -132,7 +162,7 @@ async function performSearch(page = 1) {
     if (!isNaN(yearMin)) requestBody.year_min = yearMin;
     if (!isNaN(yearMax)) requestBody.year_max = yearMax;
     
-    // Selected categories
+    // Selected categories - filter by primary_category
     const selectedCategories = Array.from(
         categoryList.querySelectorAll('input[type="checkbox"]:checked')
     ).map(cb => cb.value);

@@ -242,30 +242,42 @@ class SearchService:
             raise HTTPException(status_code=503, detail="Dataset unavailable") from exc
 
     def get_filter_options(self) -> FilterOptionsResponse:
-        """Return available filter values from the binary index."""
+        """Return available filter values. Categories from precomputed file, years from binary index."""
         try:
-            config_path = BINARY_INDEX_DIR / "config.json"
-            config = json.loads(config_path.read_text(encoding="utf-8"))
-
+            # Years from binary index (fast, aligned with VSM)
             year_path = BINARY_INDEX_DIR / "year.parquet"
             years_df = pd.read_parquet(year_path)
             years = sorted(int(y) for y in years_df["key"].unique() if y is not None and not (isinstance(y, float) and y != y))
 
-            pc_path = BINARY_INDEX_DIR / "primary_category.parquet"
-            pc_df = pd.read_parquet(pc_path)
-            # Group by key and count
-            category_counts = pc_df.groupby("key").size().reset_index(name="count")
-            primary_categories = [
-                {"name": str(row["key"]), "count": int(row["count"])}
-                for _, row in category_counts.iterrows()
-            ]
-            primary_categories.sort(key=lambda x: x["count"], reverse=True)
+            # Primary categories from precomputed file (all categories from full dataset)
+            category_file = BINARY_INDEX_DIR / "category_counts.json"
+            if category_file.exists():
+                category_data = json.loads(category_file.read_text(encoding="utf-8"))
+                primary_categories = category_data["categories"]
+                total_papers = category_data["total_papers"]
+                logger.info(f"Filter options: {len(years)} years, {len(primary_categories)} categories (from precomputed)")
+            else:
+                # Fallback: use binary index (smaller but only VSM-aligned data)
+                logger.warning("category_counts.json not found, using binary index")
+                pc_path = BINARY_INDEX_DIR / "primary_category.parquet"
+                pc_df = pd.read_parquet(pc_path)
+                category_counts = pc_df.groupby("key").size().reset_index(name="count")
+                primary_categories = [
+                    {"name": str(row["key"]), "count": int(row["count"])}
+                    for _, row in category_counts.iterrows()
+                ]
+                primary_categories.sort(key=lambda x: x["count"], reverse=True)
+                
+                config_path = BINARY_INDEX_DIR / "config.json"
+                config = json.loads(config_path.read_text(encoding="utf-8"))
+                total_papers = int(config.get("total_papers", config.get("total_docs", 0)))
+                
+                logger.info(f"Filter options (from binary index): {len(years)} years, {len(primary_categories)} categories")
 
-            total_papers = int(config.get("total_papers", config.get("total_docs", 0)))
         except Exception as exc:
             logger.error("get_filter_options failed: %s", exc)
             logger.debug(traceback.format_exc())
-            raise HTTPException(status_code=503, detail="Binary index not available") from exc
+            raise HTTPException(status_code=503, detail="Filter options unavailable") from exc
 
         return FilterOptionsResponse(
             years=years,

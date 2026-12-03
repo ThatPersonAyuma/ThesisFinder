@@ -155,19 +155,29 @@ class SearchPipeline:
 
         # Step 1: Pre-filtering (Binary Model)
         candidates = None
+        fallback_to_bm25f = False
         if year_range is not None or primary_categories is not None:
             all_candidates = self.bf.get_pre_filter_candidates(
                 year_range=year_range,
                 primary_categories=primary_categories,
             )
+            if len(all_candidates) == 0:
+                if verbose:
+                    print("Pre-filtering: 0 kandidat ditemukan")
+                return []
+            
             max_docs = min(self.vsm.n_docs, len(self.dataset)) if mode != "bm25f" else len(self.dataset)
             candidates = all_candidates[all_candidates < max_docs]
-            if len(candidates) == 0:
+            
+            # Auto-fallback ke BM25F jika filter exclude semua VSM candidates
+            if len(candidates) == 0 and mode != "bm25f" and len(all_candidates) > 0:
                 if verbose:
-                    print(f"Pre-filtering: {len(all_candidates):,} total, 0 di indeks aktif")
-                return []
-            if verbose:
-                print(f"Pre-filtering: {len(candidates):,} kandidat")
+                    print(f"Pre-filtering: {len(all_candidates):,} total, 0 di indeks VSM ({max_docs:,} docs)")
+                    print(f"Auto-fallback ke BM25F mode untuk mencari di filtered candidates")
+                fallback_to_bm25f = True
+                candidates = all_candidates  # Use all filtered candidates for BM25F
+            elif len(candidates) > 0 and verbose:
+                print(f"Pre-filtering: {len(candidates):,} kandidat (dari {len(all_candidates):,} total)")
 
         has_post_filters = authors is not None or all_categories is not None
         pool_k = rerank_k
@@ -183,10 +193,24 @@ class SearchPipeline:
         ranked_entries: list[tuple[int, float, float, float | None, dict]] = []
         # tuple: (doc_idx, final_score, vsm_score, bm25f_score, field_scores)
 
-        if mode == "bm25f" and (
-            (candidates is not None and len(candidates) <= 5_000)
-            or (candidates is None and len(self.dataset) <= 5_000)
-        ):
+        # Gunakan BM25F jika: mode asli BM25F, fallback, atau korpus kecil
+        use_bm25f_direct = (
+            fallback_to_bm25f or
+            (mode == "bm25f" and (
+                (candidates is not None and len(candidates) <= 5_000)
+                or (candidates is None and len(self.dataset) <= 5_000)
+            ))
+        )
+
+        if use_bm25f_direct:
+            # Limit candidates untuk performa jika terlalu banyak
+            if candidates is not None and len(candidates) > 10_000:
+                if verbose:
+                    print(f"WARNING: Terlalu banyak candidates ({len(candidates):,}), limit ke 10,000 untuk performa")
+                # Sample random untuk diversity
+                import random
+                sample_indices = random.sample(range(len(candidates)), 10_000)
+                candidates = candidates[sample_indices]
             # Jalankan BM25F langsung atas kandidat / korpus kecil.
             target_ids = (
                 candidates.tolist() if candidates is not None else list(range(len(self.dataset)))
