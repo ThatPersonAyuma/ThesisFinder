@@ -1,5 +1,9 @@
+# Git LFS disabled for Railway deployment compatibility
+# Large dataset files excluded via .gitignore
 data/papers_2015_2025_keywords.parquet filter=lfs diff=lfs merge=lfs -text
-*.parquet filter=lfs diff=lfs merge=lfs -text
-*.csv filter=lfs diff=lfs merge=lfs -text
-*.npy filter=lfs diff=lfs merge=lfs -text
-*.npz filter=lfs diff=lfs merge=lfs -text
+
+# Index files are small (<1MB) - commit directly without LFS
+# *.parquet filter=lfs diff=lfs merge=lfs -text
+# *.npy filter=lfs diff=lfs merge=lfs -text
+# *.csv filter=lfs diff=lfs merge=lfs -text
+# *.npz filter=lfs diff=lfs merge=lfs -text
