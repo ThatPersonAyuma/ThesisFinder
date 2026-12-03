@@ -23,12 +23,17 @@ body {
     line-height: 1.5;
 }
 
-/* Header - Bold & Boxy */
+/* Header - Bold & Boxy - Fixed Position */
 header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
     background: var(--bg-dark);
     color: var(--bg-primary);
     padding: 2rem;
     border-bottom: var(--border-thick) solid var(--text-primary);
+    z-index: 100;
 }
 
 header h1 {
@@ -75,16 +80,20 @@ header .api-link:active {
     display: flex;
     flex-direction: row;
     min-height: calc(100vh - 150px);
+    margin-top: 150px; /* Space for fixed header */
 }
 
-/* Sidebar - Brutalist Box */
+/* Sidebar - Brutalist Box - Absolute Position */
 .sidebar {
+    position: fixed;
+    top: 150px;
+    left: 0;
     width: 280px;
     background: var(--bg-primary);
     padding: 2rem;
     border-right: var(--border-thick) solid var(--text-primary);
     overflow-y: auto;
-    max-height: calc(100vh - 150px);
+    height: calc(100vh - 150px);
 }
 
 .sidebar h2 {
@@ -204,6 +213,7 @@ header .api-link:active {
 .main-content {
     flex: 1;
     padding: 2rem;
+    margin-left: 280px; /* Space for fixed sidebar */
     overflow-y: auto;
 }
 
@@ -290,18 +300,9 @@ header .api-link:active {
     width: 100%;
 }
 
-/* Stats Bar - Brutalist */
+/* Stats Bar - Hidden */
 .stats-bar {
-    display: flex;
-    justify-content: space-between;
-    padding: 1rem;
-    background: var(--bg-primary);
-    border: var(--border-thick) solid var(--text-primary);
-    margin-bottom: 2rem;
-    font-size: 0.85rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    box-shadow: var(--shadow-offset) var(--shadow-offset) 0 var(--text-primary);
+    display: none; /* Hide results count */
 }
 
 /* Results List */
@@ -571,12 +572,15 @@ header .api-link:active {
 
     .main-content {
         padding: 1.5rem;
+        margin-left: 240px;
     }
 }
 
 @media (max-width: 768px) {
     header {
         padding: 1rem;
+        position: fixed;
+        top: 0;
     }
 
     header h1 {
@@ -589,6 +593,7 @@ header .api-link:active {
 
     .container {
         flex-direction: column;
+        margin-top: 120px; /* Adjust for smaller header */
     }
 
     .sidebar {
@@ -619,6 +624,7 @@ header .api-link:active {
     .main-content {
         padding: 1rem;
         width: 100%;
+        margin-left: 0; /* Remove margin on mobile */
     }
 
     .search-bar {
