@@ -1,0 +1,22 @@
+{
+  "format_version": 1,
+  "n_docs": 1000,
+  "n_terms": 7385,
+  "fields": [
+    "title",
+    "abstract"
+  ],
+  "field_stats": {
+    "title": {
+      "docs_nonempty": 1000,
+      "nnz": 6656
+    },
+    "abstract": {
+      "docs_nonempty": 1000,
+      "nnz": 64857
+    }
+  },
+  "weighting": "tf=1+ln(count); idf=ln((N+1)/(df+1))+1; L2-normalized rows; cosine",
+  "built_at": "2026-11-17 01:00:26",
+  "build_seconds": 2.0
+}

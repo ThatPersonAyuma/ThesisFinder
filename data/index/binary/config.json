@@ -1,0 +1,30 @@
+{
+  "total_docs": 1000,
+  "total_papers": 380879,
+  "vsm_aligned": true,
+  "vsm_index_size": 1000,
+  "field_stats": {
+    "year": {
+      "unique_keys": 2,
+      "non_null_docs": 627,
+      "total_entries": 627
+    },
+    "primary_category": {
+      "unique_keys": 3,
+      "non_null_docs": 627,
+      "total_entries": 627
+    },
+    "authors": {
+      "unique_keys": 2491,
+      "non_null_docs": 1000,
+      "total_entries": 3030
+    },
+    "categories": {
+      "unique_keys": 71,
+      "non_null_docs": 1000,
+      "total_entries": 2175
+    }
+  },
+  "build_time": "2026-12-03 14:34:13",
+  "build_seconds": 4.4
+}

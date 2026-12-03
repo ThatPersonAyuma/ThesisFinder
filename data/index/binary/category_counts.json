@@ -1,0 +1,17 @@
+{
+  "total_papers": 380879,
+  "categories": [
+    {
+      "name": "cs.LG",
+      "count": 82766
+    },
+    {
+      "name": "cs.CL",
+      "count": 62580
+    },
+    {
+      "name": "cs.IR",
+      "count": 11981
+    }
+  ]
+}
