@@ -82,7 +82,8 @@ class BinaryFilter:
         if not categories:
             return np.array([], dtype=np.int64)
         
-        mask = self.primary_category_index["key"].isin(categories)
+        cats_lower = {str(c).lower() for c in categories}
+        mask = self.primary_category_index["key"].astype(str).str.lower().isin(cats_lower)
         doc_indices = self.primary_category_index.loc[mask, "doc_idx"].unique()
         return doc_indices.astype(np.int64)
     
